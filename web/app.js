@@ -35,7 +35,7 @@
   const stage = $('#stage');
   const dotsEl = $('#dots');
   const dotEls = [...dotsEl.children];
-  const blobA = $('#blobA'), blobB = $('#blobB'), flashEl = $('#flash');
+  const blobA = $('#blobA'), blobB = $('#blobB'), flashEl = $('#flash'), shockEl = $('#shock');
   const hud = $('#hud'), hudTitle = $('#hud-title'), hudArtist = $('#hud-artist'), fill = $('#progress-fill');
   const msg = $('#message'), toastEl = $('#toast'), dbg = $('#debug');
   const glowEl = $('#glow'), fogEl = $('#fog'), glowBtn = $('#glow-btn');
@@ -81,8 +81,8 @@
 
   // ------------------------------------------------------------------ text measuring
   const meas = document.createElement('canvas').getContext('2d');
-  function textW(text, weight, ls) {
-    meas.font = `${weight} 100px ${FONT}`;
+  function textW(text, weight, ls, fam) {
+    meas.font = `${weight} 100px ${fam || FONT}`;
     return meas.measureText(text).width + ls * 100 * [...text].length;
   }
 
@@ -326,18 +326,57 @@
 
   function rowCount(em) { return em <= 5.2 ? 1 : em <= 11.5 ? 2 : em <= 19 ? 3 : 4; }
 
+  // ------------------------------------------------------------------ text styles
+  // Each energy mode has a few looks; every line picks one (never the same twice in a row).
+  const SANS = FONT;
+  const SERIF = '"Verse Serif", Georgia, serif';
+  const COND = '"Verse Cond", Impact, "Arial Narrow", sans-serif';
+  const STYLES = {
+    calm: [
+      { id: 'rise',  fam: SANS,  weight: 500, upper: false, ls: -0.012, scale: 1 },
+      { id: 'serif', fam: SERIF, weight: 400, upper: false, ls: -0.005, scale: 1.34, chars: true, custom: true },
+      { id: 'type',  fam: SANS,  weight: 400, upper: false, ls: 0.01,  scale: 0.95, chars: true },
+    ],
+    mid: [
+      { id: 'mask',  fam: SANS, weight: 800, upper: true, ls: -0.025 },
+      { id: 'flip',  fam: SANS, weight: 800, upper: true, ls: -0.025 },
+      { id: 'slide', fam: SANS, weight: 700, upper: true, ls: -0.02 },
+    ],
+    high: [
+      { id: 'slam',  fam: SANS, weight: 900, upper: true, ls: -0.03 },
+      { id: 'zoom',  fam: COND, weight: 400, upper: true, ls: 0.004, maxFs: 0.38, custom: true },
+      { id: 'split', fam: SANS, weight: 900, upper: true, ls: -0.03, chars: true },
+    ],
+  };
+  // where caps sit inside a 1em line box, per family (for tight row stacking)
+  const METRICS = { [SANS]: [0.15, 0.87], [COND]: [0.064, 0.924], [SERIF]: [0.12, 0.84] };
+  let fontsOK = false;
+  try {
+    Promise.all([document.fonts.load('400 60px "Verse Serif"'), document.fonts.load('400 60px "Verse Cond"')])
+      .then(() => { fontsOK = true; }).catch(() => {});
+  } catch (e) { /* ignore */ }
+  const lastStyle = {};
+  function pickStyle(mode) {
+    const list = STYLES[mode];
+    if (window.__style) { const f = list.find((s) => s.id === window.__style); if (f) return f; }
+    let opts = list.filter((s) => s.id !== lastStyle[mode] && (!s.custom || fontsOK));
+    if (!opts.length) opts = [list[0]];
+    const st = opts[Math.floor(Math.random() * opts.length)];
+    lastStyle[mode] = st.id;
+    return st;
+  }
+
   // Justified poster stack: every row scaled to the same width.
   function layoutStack(words, mode, W, H, opts = {}) {
-    const weight = mode === 'high' ? 900 : 800;
-    const ls = mode === 'high' ? -0.03 : -0.025;
-    const disp = words.map((w) => w.toUpperCase());
-    const wid = disp.map((w) => textW(w, weight, ls));
-    const gap = 24; // at 100px
+    const st = opts.style || STYLES[mode === 'high' ? 'high' : 'mid'][0];
+    const weight = st.weight, ls = st.ls, fam = st.fam;
+    const disp = words.map((w) => (st.upper ? w.toUpperCase() : w));
+    const wid = disp.map((w) => textW(w, weight, ls, fam));
+    const gap = fam === COND ? 20 : 24; // at 100px
     const blockW = opts.blockW || Math.min(W * (mode === 'high' ? 0.84 : 0.78), 1500);
-    const maxFs = opts.maxFs || H * (mode === 'high' ? 0.3 : 0.24);
+    const maxFs = opts.maxFs || H * (st.maxFs || (mode === 'high' ? 0.3 : 0.24));
     const minFs = 14;
 
-    // rows: optionally isolate the emphasised word in high mode
     let groups = [[0, words.length]];
     const em = opts.emph;
     if (mode === 'high' && em != null && em >= 0 && words.length >= 4) {
@@ -353,21 +392,19 @@
       const n = rowCount(total / 100);
       for (const [ra, rb] of partition(ws, gap, n)) rows.push([a + ra, a + rb]);
     }
-    if (rows.length > 5) { // too many rows, fall back to plain balanced split
+    if (rows.length > 5) {
       const total = wid.reduce((x, y) => x + y, 0) + gap * (wid.length - 1);
       rows = partition(wid, gap, Math.min(4, rowCount(total / 100)));
     }
-
-    let rs = rows.map(([a, b]) => {
+    const rs = rows.map(([a, b]) => {
       const w100 = wid.slice(a, b).reduce((x, y) => x + y, 0) + gap * (b - a - 1);
       return { a, b, w100, fs: clamp((blockW * 100) / w100, minFs, maxFs) };
     });
-
+    const [CAP_TOP, BASE] = METRICS[fam] || METRICS[SANS];
     const place = (scale) => {
       const items = [];
       let y = 0, prevFs = null, maxW = 0;
-      const CAP_TOP = 0.15, BASE = 0.87;
-      rs.forEach((r, ri) => {
+      rs.forEach((r) => {
         const fs = r.fs * scale;
         if (prevFs != null) y += BASE * prevFs + 0.15 * Math.min(prevFs, fs) - CAP_TOP * fs;
         else y = -CAP_TOP * fs;
@@ -396,12 +433,12 @@
   }
 
   // Calm: centred, mixed case, gentle wrap.
-  function layoutCalm(words, W, H) {
-    let fs = clamp(Math.min(H * 0.088, W * 0.062), 20, 96);
-    const ls = -0.012;
+  function layoutCalm(words, W, H, st) {
+    st = st || STYLES.calm[0];
+    let fs = clamp(Math.min(H * 0.088, W * 0.062), 20, 96) * (st.scale || 1);
     for (let attempt = 0; attempt < 6; attempt++) {
       const maxW = Math.min(W * 0.8, fs * 15);
-      const wid = words.map((w) => (textW(w, 500, ls) * fs) / 100);
+      const wid = words.map((w) => (textW(w, st.weight, st.ls, st.fam) * fs) / 100);
       const sp = 0.27 * fs;
       const rows = [];
       let cur = [], cw = 0;
@@ -432,23 +469,28 @@
       else {
         const en = energyFor(L);
         L.energy = en;
-        L.mode = pickMode(en.e);
+        L.mode = window.__mode || pickMode(en.e);
         S.lastMode = L.mode;
       }
       L.rot = L.mode === 'high' ? (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 1.2) : 0;
     }
+    if (!L.style || (L.style.custom && !fontsOK)) L.style = L.isTitle ? STYLES.mid[0] : pickStyle(L.mode);
+    const st = L.style;
     const lay = L.mode === 'calm'
-      ? layoutCalm(L.words, W, H)
+      ? layoutCalm(L.words, W, H, st)
       : layoutStack(L.words, L.mode, W, H, L.isTitle
-        ? { blockW: Math.min(W * 0.58, 1100), maxFs: H * 0.17, maxH: H * 0.5 }
-        : { emph: L.emph });
+        ? { style: st, blockW: Math.min(W * 0.58, 1100), maxFs: H * 0.17, maxH: H * 0.5 }
+        : { style: st, emph: L.emph });
 
     const el = document.createElement('div');
-    el.className = 'line mode-' + L.mode + (L.isTitle ? ' title' : '');
+    el.className = 'line mode-' + L.mode + ' st-' + st.id + (L.isTitle ? ' title' : '');
     el.style.width = lay.w + 'px';
     el.style.height = lay.h + 'px';
     el.style.transformOrigin = '50% 50%';
-    const useMask = L.mode === 'mid';
+    el.style.fontFamily = st.fam;
+    el.style.fontWeight = st.weight;
+    el.style.letterSpacing = st.ls + 'em';
+    const useMask = st.id === 'mask' || st.id === 'slide';
     L.items = lay.items.map((it) => {
       const w = document.createElement('span');
       w.className = 'w' + (useMask ? ' mask' : '') +
@@ -457,12 +499,22 @@
       w.style.left = it.x + 'px';
       w.style.top = it.y + 'px';
       w.style.fontSize = it.fs + 'px';
+      if (st.id === 'flip') w.style.transformOrigin = '50% 100%';
       const inner = document.createElement('span');
       inner.className = 'i';
-      inner.textContent = it.text;
+      let chars = null;
+      if (st.chars) {
+        chars = [...it.text].map((ch) => {
+          const c = document.createElement('span');
+          c.className = 'c'; c.textContent = ch;
+          c._r = Math.random() * 2 - 1;
+          inner.appendChild(c);
+          return c;
+        });
+      } else inner.textContent = it.text;
       w.appendChild(inner);
       el.appendChild(w);
-      return { ...it, el: w, inner };
+      return { ...it, el: w, inner, chars, fired: false, glitchUntil: 0 };
     });
     if (L.isTitle) {
       const sub = document.createElement('div');
@@ -493,39 +545,99 @@
     if (c[prop] !== val) { c[prop] = val; el.style[prop] = val; }
   }
   const r2 = (v) => Math.round(v * 100) / 100;
+  const r3 = (v) => Math.round(v * 1000) / 1000;
   function renderLine(L, t, now) {
-    const mode = L.mode;
+    const mode = L.mode, sid = L.style.id;
     const ex = c01((t - L.exitStart) / EXIT[mode]);
     let impact = 0;
 
     for (const it of L.items) {
       const dt = t - L.times[it.k];
       const w = it.el, wi = it.inner;
-      if (mode === 'calm') {
-        const p = E.outCubic(c01(dt / 0.75));
+
+      // impacts: first word and key word of a high line, glitch on key words
+      if (!it.fired && dt >= 0) {
+        it.fired = true;
+        if (dt < 0.25 && !L.isTitle) {
+          if (mode === 'high' && (it.k === 0 || it.k === L.emph)) triggerImpact(it.k === L.emph ? 1 : 0.65);
+          if (mode !== 'calm' && it.k === L.emph) it.glitchUntil = now + 170;
+        }
+      }
+
+      if (sid === 'rise') {
+        const p = E.outCubic(c01(dt / 0.7));
         set(w, 'opacity', String(r2(p)));
-        set(w, 'transform', `translate3d(0,${r2((1 - p) * it.fs * 0.32)}px,0)`);
-        set(w, 'filter', p > 0 && p < 1 ? `blur(${r2((1 - p) * 6)}px)` : 'none');
-      } else if (mode === 'mid') {
+        set(w, 'transform', `translate3d(0,${r2((1 - p) * it.fs * 0.3)}px,0)`);
+      } else if (sid === 'serif') {
+        set(w, 'opacity', dt < 0 ? '0' : '1');
+        if (dt >= 0) it.chars.forEach((c, ci) => {
+          const p = E.outQuart(c01((dt - ci * 0.03) / 0.6));
+          set(c, 'opacity', String(r2(p)));
+          set(c, 'transform', p >= 1 ? 'none' : `translate3d(0,${r2((1 - p) * 0.38)}em,0) rotate(${r2((1 - p) * 9 * c._r)}deg)`);
+        });
+      } else if (sid === 'type') {
+        set(w, 'opacity', dt < 0 ? '0' : '1');
+        if (dt >= 0) it.chars.forEach((c, ci) => {
+          const dc = dt - ci * 0.034;
+          const op = dc < 0 ? 0 : dc < 0.07 ? (Math.floor(dc * 70) % 2 ? 0.35 : 1) : 1;
+          set(c, 'opacity', String(op));
+          set(c, 'color', dc >= 0 && dc < 0.14 ? `rgb(${ACCENT_VAR})` : '');
+        });
+      } else if (sid === 'mask') {
         const p = E.outExpo(c01(dt / 0.6));
         const ep = E.inCubic(c01((t - L.exitStart - it.row * 0.035) / 0.24));
         const y = ep > 0 ? -ep * 112 : (1 - p) * 112;
         set(wi, 'transform', `translate3d(0,${r2(y)}%,0)`);
         set(w, 'opacity', dt < 0 ? '0' : '1');
-      } else {
-        const p = c01(dt / 0.34);
-        const sc = lerp(1.75, 1, E.outBack(p));
-        set(w, 'opacity', String(r2(c01(dt / 0.06))));
-        set(w, 'transform', `scale(${Math.round(sc * 1000) / 1000})`);
+      } else if (sid === 'flip') {
+        const p = E.outExpo(c01(dt / 0.55));
+        const ep = E.inCubic(c01((t - L.exitStart - it.row * 0.04) / 0.26));
+        const ang = ep > 0 ? ep * 90 : (1 - p) * -100;
+        set(w, 'transform', ang === 0 ? 'none' : `perspective(700px) rotateX(${r2(ang)}deg)`);
+        set(w, 'opacity', dt < 0 ? '0' : String(r2(1 - ep)));
+      } else if (sid === 'slide') {
+        const dir = it.row % 2 ? 1 : -1;
+        const p = E.outExpo(c01(dt / 0.5));
+        const ep = E.inCubic(c01((t - L.exitStart - it.row * 0.035) / 0.24));
+        const x = ep > 0 ? -dir * ep * 112 : dir * (1 - p) * 112;
+        const sk = ep > 0 ? 0 : dir * (1 - p) * -16;
+        set(wi, 'transform', x === 0 ? 'none' : `translate3d(${r2(x)}%,0,0) skewX(${r2(sk)}deg)`);
+        set(w, 'opacity', dt < 0 ? '0' : '1');
+      } else if (sid === 'zoom') {
+        const p = E.outExpo(c01(dt / 0.34));
+        set(w, 'opacity', String(r2(c01(dt / 0.07))));
+        set(w, 'transform', `scale(${r3(lerp(3.1, 1, p))})`);
         if (dt >= 0 && dt < 0.4) impact = Math.max(impact, Math.exp(-dt / 0.09));
+      } else if (sid === 'split') {
+        set(w, 'opacity', dt < 0 ? '0' : '1');
+        if (dt >= 0) it.chars.forEach((c, ci) => {
+          const p = c01((dt - ci * 0.022) / 0.42);
+          set(c, 'opacity', String(r2(c01((dt - ci * 0.022) / 0.05))));
+          set(c, 'transform', p >= 1 ? 'none' : `translate3d(0,${r2(lerp(-0.85, 0, E.outBack(p)))}em,0) rotate(${r2((1 - E.outCubic(p)) * 28 * c._r)}deg)`);
+        });
+        if (dt >= 0 && dt < 0.4) impact = Math.max(impact, Math.exp(-dt / 0.11) * 0.7);
+      } else { // slam
+        const p = c01(dt / 0.34);
+        set(w, 'opacity', String(r2(c01(dt / 0.06))));
+        set(w, 'transform', `scale(${r3(lerp(1.75, 1, E.outBack(p)))})`);
+        if (dt >= 0 && dt < 0.4) impact = Math.max(impact, Math.exp(-dt / 0.09));
+      }
+
+      // quick split-colour glitch on key words (text-shadow only: cheap)
+      if (it.glitchUntil) {
+        if (now < it.glitchUntil) {
+          const j = r2((Math.random() * 2 - 1) * 0.06 * it.fs);
+          set(w, 'textShadow', `${j}px 0 rgba(0,235,255,.85), ${-j}px 0 rgba(255,0,90,.85)`);
+        } else { set(w, 'textShadow', 'none'); it.glitchUntil = 0; }
       }
     }
 
     // line-level motion
-    const pulse = 1 + PULSE[mode] * A.kick + (mode === 'high' ? 0.018 * impact : 0);
-    let tx = 0, ty = 0, rot = L.rot, sc = pulse, op = 1, blur = 0;
+    const imp = impactLevel(now);
+    const pulse = 1 + PULSE[mode] * A.kick + (mode === 'high' ? 0.018 * impact + 0.02 * imp : 0);
+    let tx = 0, ty = 0, rot = L.rot, sc = pulse, op = 1;
     if (mode === 'high') {
-      const sh = Math.max(A.shake, impact * 0.5);
+      const sh = Math.max(A.shake, impact * 0.5, imp * 0.6);
       const ph = (now - A.shakeAt) * 0.055;
       tx = Math.cos(A.shakeAng) * Math.sin(ph) * 9 * sh;
       ty = Math.sin(A.shakeAng) * Math.sin(ph) * 9 * sh;
@@ -535,9 +647,18 @@
       ty = -E.inCubic(ex) * 26;
       op = 1 - ex;
     }
-    set(L.el, 'transform', `translate(-50%,-50%) translate3d(${r2(tx)}px,${r2(ty)}px,0) rotate(${r2(rot)}deg) scale(${Math.round(sc * 1000) / 1000})`);
+    set(L.el, 'transform', `translate(-50%,-50%) translate3d(${r2(tx)}px,${r2(ty)}px,0) rotate(${r2(rot)}deg) scale(${r3(sc)})`);
     set(L.el, 'opacity', String(r2(op)));
   }
+
+  // impacts: shockwave ring + flash, independent of audio
+  const IMP = { at: -1e9, str: 0 };
+  function triggerImpact(str) { IMP.at = performance.now(); IMP.str = str; }
+  function impactLevel(now) {
+    const age = (now - IMP.at) / 1000;
+    return age < 1 ? IMP.str * Math.exp(-age / 0.14) : 0;
+  }
+  const ACCENT_VAR = 'var(--accent)';
 
   // ------------------------------------------------------------------ title card
   function makeTitle(tr, base) {
@@ -596,15 +717,38 @@
 
   // album art background: two layers so covers crossfade between songs
   let coverIdx = 0, coverToken = 0;
+  // Blur the cover once, on a tiny canvas, instead of asking the GPU to blur a
+  // full-screen layer every frame. Upscaling a 28px image gives a buttery blur for free.
+  function blurredCover(img) {
+    try {
+      const a = document.createElement('canvas'); a.width = a.height = 28;
+      const ga = a.getContext('2d'); ga.imageSmoothingQuality = 'high';
+      ga.drawImage(img, 0, 0, 28, 28);
+      const b = document.createElement('canvas'); b.width = b.height = 160;
+      const gb = b.getContext('2d'); gb.imageSmoothingEnabled = true; gb.imageSmoothingQuality = 'high';
+      gb.drawImage(a, 0, 0, 160, 160);
+      gb.fillStyle = 'rgba(0,0,0,0.36)'; gb.fillRect(0, 0, 160, 160);
+      return b.toDataURL('image/jpeg', 0.9);
+    } catch (e) { return null; }
+  }
   function showCover(src) {
     S.coverSrc = src || null;
-    if (src) { const im = new Image(); im.onload = () => Cloud.build(im); im.src = src; }
-    artImgs.forEach((el) => { el.style.backgroundImage = src ? `url("${src}")` : 'none'; });
-    const next = coverLayers[coverIdx ^ 1], cur = coverLayers[coverIdx];
-    next.style.backgroundImage = src ? `url("${src}")` : 'none';
-    if (src) next.classList.add('show'); else next.classList.remove('show');
-    cur.classList.remove('show');
-    coverIdx ^= 1;
+    const apply = (blur) => {
+      artImgs.forEach((el, i) => {
+        const u = i === 0 ? (blur || src) : src;   // [0] is the backdrop
+        el.style.backgroundImage = u ? `url("${u}")` : 'none';
+      });
+      const next = coverLayers[coverIdx ^ 1], cur = coverLayers[coverIdx];
+      next.style.backgroundImage = blur ? `url("${blur}")` : 'none';
+      if (blur) next.classList.add('show'); else next.classList.remove('show');
+      cur.classList.remove('show');
+      coverIdx ^= 1;
+    };
+    if (!src) { apply(null); return; }
+    const im = new Image();
+    im.onload = () => { Cloud.build(im); apply(blurredCover(im)); };
+    im.onerror = () => apply(null);
+    im.src = src;
   }
 
   function loadPalette(url) {
@@ -676,7 +820,7 @@
 
   // ---- border effect: strip → fog → off
   const BORDER_MODES = ['strip', 'fog', 'off'];
-  const BORDER_NAMES = { strip: 'Border · Strip', fog: 'Border · Fog', off: 'Border · Off' };
+  const BORDER_NAMES = { strip: 'Border · Strip', fog: 'Border · Smoke glow', off: 'Border · Off' };
   let borderMode = 'off';
   function setBorder(mode, announce) {
     borderMode = BORDER_MODES.includes(mode) ? mode : 'off';
@@ -888,7 +1032,14 @@
     set(blobB, 'transform', `translate3d(${r2(Math.cos(ts * 0.08 + 2) * 16)}vw, ${r2(Math.sin(ts * 0.12 + 1) * 12)}vh, 0) scale(${r2(1.05 + 0.05 * bassF)})`);
     const glow = A.has ? 0.38 + 0.25 * A.loudSlow : 0.5;
     set(blobA, 'opacity', String(r2(glow))); set(blobB, 'opacity', String(r2(glow * 0.9)));
-    set(flashEl, 'opacity', String(r2(A.kick * FLASH[activeMode])));
+    const imp = impactLevel(now);
+    set(flashEl, 'opacity', String(r2(Math.max(A.kick * FLASH[activeMode], imp * 0.85))));
+    // shockwave ring from the last impact
+    const sAge = (now - IMP.at) / 1000;
+    if (sAge < 0.75) {
+      set(shockEl, 'opacity', String(r2((1 - sAge / 0.75) * 0.7 * IMP.str)));
+      set(shockEl, 'transform', `translate(-50%,-50%) scale(${r3(0.25 + 2.6 * E.outCubic(sAge / 0.75))})`);
+    } else set(shockEl, 'opacity', '0');
 
     // hud
     const idle = now - lastMove > 2600;

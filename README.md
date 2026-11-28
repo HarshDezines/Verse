@@ -24,11 +24,17 @@ Each time you rebuild, the ad-hoc signature changes, so macOS may ask again.
 
 | Energy | Look |
 |---|---|
-| Calm (quiet, few beats, slow lyrics) | Mixed case, words fade up out of a blur |
-| Mid | Uppercase justified stack, words wipe up through masks |
-| High (loud, dense kicks, fast lyrics) | Heavy stacked rows, words slam in with overshoot, the key word gets its own row, camera shake and flash on every kick |
+| Calm (quiet, few beats, slow lyrics) | Soft rise, italic serif letters floating up, or typewriter |
+| Mid | Uppercase stack with mask wipes, 3D row flips, or slide-and-skew |
+| High (loud, dense kicks, fast lyrics) | Slam with overshoot, condensed zoom-in, or letters dropping in one by one. Key words hit with a flash, shockwave ring and RGB glitch |
 
-The colours come from the album art. Each line picks its style when it starts, so a line never changes style halfway through.
+The colours come from the album art. Each line picks one of three styles for its energy when it starts, so a line never changes style halfway through. Fonts (Instrument Serif, Anton) are bundled under the OFL licence.
+
+## Buttons (bottom right)
+
+- **Visualiser**: what plays when a song has no lyrics: 3D cover card or point cloud.
+- **Cover**: dark, blurred album art behind the lyrics.
+- **Border** (or `G`): strip glow → smoke glow (soft colour drifting in from the edges) → off.
 
 ## Controls
 
