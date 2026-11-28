@@ -58,8 +58,15 @@ static class SelfTest
             await Task.Delay(2500);
             await Shot(core, dir, "01-no-lyrics-visualiser");
             form.Js("dispatchEvent(new KeyboardEvent('keydown',{key:'v'}))");
-            await Task.Delay(3000);
+            await Task.Delay(6000);
             await Shot(core, dir, "02-point-cloud");
+            // count lit pixels in the WebGL canvas, read inside a frame (screenshots can miss GPU canvases)
+            await core.ExecuteScriptAsync(
+                "window.__cloudPx=null;requestAnimationFrame(()=>{const c=document.querySelector('#cloud');const t=document.createElement('canvas');t.width=160;t.height=90;" +
+                "const g=t.getContext('2d');g.drawImage(c,0,0,160,90);const d=g.getImageData(0,0,160,90).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i]>20)n++;" +
+                "window.__cloudPx={litPixels:n,of:160*90,canvas:c.width+'x'+c.height,opacity:getComputedStyle(c).opacity,parentOpacity:getComputedStyle(c.parentElement).opacity};})");
+            await Task.Delay(500);
+            report["point_cloud_pixels"] = (await Eval(core, "window.__cloudPx")).ToString();
             form.Js("dispatchEvent(new KeyboardEvent('keydown',{key:'v'}));dispatchEvent(new KeyboardEvent('keydown',{key:'b'}))");
             await Task.Delay(2500);
             await Shot(core, dir, "03-card-with-cover-bg");
