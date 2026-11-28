@@ -1,8 +1,16 @@
-# Verse: kinetic lyrics for Spotify (macOS)
+# Verse: kinetic lyrics for Spotify (macOS + Windows)
 
 Verse reads what the Spotify desktop app is playing and pulls time-synced lyrics from LRCLIB. It animates them as kinetic typography that changes style with the song's energy.
 
-## Build & run
+## Windows
+
+Download **Verse.exe** from [Releases](https://github.com/HarshDezines/verse/releases/latest) and double-click it. It's one file with no install or login. Windows 10/11 SmartScreen will warn the first time because the app isn't signed: click **More info → Run anyway**.
+
+It reads Spotify through Windows' media controls and listens to system audio for the beat reaction, with no permissions to grant. Right-click anywhere for the menu. F11 is full screen, Ctrl+T floats on top, Ctrl+R reloads lyrics, and the letter keys below work the same.
+
+The Windows app lives in `windows/` (C#, WebView2) and uses the same `web/` engine as the Mac app. GitHub Actions builds it, runs a self-test on Windows, and publishes the exe.
+
+## Build & run (Mac)
 
 Open Terminal in this folder and run:
 

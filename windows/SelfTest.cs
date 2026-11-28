@@ -59,6 +59,9 @@ static class SelfTest
             form.Js("dispatchEvent(new KeyboardEvent('keydown',{key:'v'}))");
             await Task.Delay(3000);
             await Shot(core, dir, "02-point-cloud");
+            form.Js("dispatchEvent(new KeyboardEvent('keydown',{key:'v'}));dispatchEvent(new KeyboardEvent('keydown',{key:'b'}))");
+            await Task.Delay(2500);
+            await Shot(core, dir, "03-card-with-cover-bg");
 
             // 2) Every text style, frozen at a moment in the demo song
             var cases = new (string name, string q)[]

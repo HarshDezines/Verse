@@ -261,6 +261,7 @@ sealed class MainForm : Form
 
     async Task Fetch(int id, string url, string kind)
     {
+        string shortUrl = url == null ? "" : url.Length > 140 ? url[..140] + "…" : url;
         var result = new Dictionary<string, object>();
         try
         {
@@ -278,13 +279,13 @@ sealed class MainForm : Form
                 }
                 else result["body"] = await resp.Content.ReadAsStringAsync();
             }
-            else Log.Write($"Fetch {url} -> {(int)resp.StatusCode}");
+            else Log.Write($"Fetch {shortUrl} -> {(int)resp.StatusCode}");
         }
         catch (Exception ex)
         {
             result["status"] = 0;
             result["error"] = ex is TaskCanceledException ? "timed out" : ex.Message;
-            Log.Write($"Fetch {url} failed: {ex.Message}");
+            Log.Write($"Fetch {shortUrl} failed: {ex.Message}");
         }
         if (IsDisposed) return;
         BeginInvoke(new Action(() => Js($"verse._net({id},{JsonSerializer.Serialize(new[] { result })})")));

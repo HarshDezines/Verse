@@ -801,7 +801,8 @@
       } catch (e) { DEFAULT_PAL(); }
     };
     img.onerror = DEFAULT_PAL;
-    if (NATIVE) nativeGet(url, 'image').then((r) => { if (r && r.body) img.src = r.body; else DEFAULT_PAL(); });
+    if (url.startsWith('data:')) img.src = url;   // Windows hands over the cover already inlined
+    else if (NATIVE) nativeGet(url, 'image').then((r) => { if (r && r.body) img.src = r.body; else DEFAULT_PAL(); });
     else img.src = url;
   }
 
