@@ -844,7 +844,12 @@
     if (announce) toast(BORDER_NAMES[borderMode], 900);
   }
   let visMode = 'card';
+  let cloudOK = true;   // false when the PC has no WebGL (old GPU, remote desktop, VM)
   function setVis(mode, announce) {
+    if (mode === 'cloud' && !cloudOK) {
+      mode = 'card';
+      if (announce) { toast('Point cloud needs graphics acceleration', 1600); announce = false; }
+    }
     visMode = mode === 'cloud' ? 'cloud' : 'card';
     artEl.classList.toggle('cloud', visMode === 'cloud');
     visBtn.classList.toggle('cloud', visMode === 'cloud');
@@ -998,7 +1003,7 @@
       if (r) { pendingNet.delete(id); r(arr ? arr[0] : null); }
     },
   };
-  verse._debug = () => ({ status: S.status, lyrics: S.lyricsState, net: S.netError || '', track: S.track && S.track.name });
+  verse._debug = () => ({ status: S.status, lyrics: S.lyricsState, net: S.netError || '', track: S.track && S.track.name, webgl: cloudOK, vis: visMode });
   window.verse = verse;
 
   // ------------------------------------------------------------------ frame loop
@@ -1143,7 +1148,9 @@
   const Cloud = (() => {
     const canvas = $('#cloud');
     const gl = canvas.getContext('webgl', { antialias: false, alpha: true, premultipliedAlpha: false });
-    if (!gl) return { build() {}, render() {} };
+    const noCloud = () => { cloudOK = false; if (visMode === 'cloud') setVis('card', false); return { build() {}, render() {} }; };
+    if (!gl) return noCloud();
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cloudOK = false; if (visMode === 'cloud') setVis('card', false); });
 
     const VS = `
       attribute vec3 aPos; attribute vec3 aCol; attribute float aSeed;
@@ -1179,7 +1186,7 @@
     gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
     gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
     gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('cloud shader', gl.getProgramInfoLog(prog)); return { build() {}, render() {} }; }
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('cloud shader', gl.getProgramInfoLog(prog)); return noCloud(); }
     const loc = {};
     ['aPos', 'aCol', 'aSeed'].forEach((n) => { loc[n] = gl.getAttribLocation(prog, n); });
     ['uProj', 'uView', 'uTime', 'uKick', 'uBass', 'uPx', 'uGlow'].forEach((n) => { loc[n] = gl.getUniformLocation(prog, n); });

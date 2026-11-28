@@ -51,6 +51,7 @@ static class SelfTest
                 if (lyrics != "loading" && lyrics != "none" && lyrics != "") break;
             }
             report["bridge_lyrics_state"] = lyrics;
+            report["webgl_point_cloud"] = dbg.ValueKind == JsonValueKind.Object && dbg.TryGetProperty("webgl", out var wg) ? wg.ToString() : "?";
             report["bridge_net_error"] = dbg.ValueKind == JsonValueKind.Object ? dbg.GetProperty("net").GetString() : "?";
             if (lyrics is not ("missing" or "ok" or "instrumental")) failures.Add("lyrics lookup through native bridge: " + lyrics);
             if (report["bridge_net_error"] as string != "") failures.Add("network: " + report["bridge_net_error"]);
