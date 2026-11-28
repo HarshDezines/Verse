@@ -1,0 +1,68 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+    paths: ['windows/**', 'web/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build Verse.exe
+        run: dotnet publish windows/Verse.csproj -c Release -o out
+
+      - name: Self-test on real Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force selftest | Out-Null
+          $p = Start-Process -FilePath out/Verse.exe -ArgumentList '--selftest', "$PWD\selftest" -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); "self-test timed out" | Out-File selftest\timeout.txt }
+          if (Test-Path selftest\selftest.json) { Get-Content selftest\selftest.json }
+          "exit=$($p.ExitCode)" | Out-File selftest\exitcode.txt
+          (Get-Item out/Verse.exe).Length | Out-File selftest\exe-size.txt
+
+      - name: Publish self-test results
+        if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force selftest | Out-Null
+          "run ${{ github.run_number }} commit ${{ github.sha }}" | Out-File selftest\run.txt
+          Compress-Archive -Path selftest\* -DestinationPath selftest.zip -Force
+          gh release view ci-selftest *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create ci-selftest --prerelease --title "CI self-test (Windows)" --notes "Automated test output, not a download." }
+          gh release upload ci-selftest selftest.zip --clobber
+          exit 0
+
+      - name: Check self-test passed
+        shell: pwsh
+        run: |
+          $r = Get-Content selftest\selftest.json | ConvertFrom-Json
+          if (-not $r.passed) { throw "self-test failed: $($r.failures -join '; ')" }
+
+      - name: Publish Verse.exe
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view windows *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create windows --latest --title "Verse for Windows" --notes-file windows/RELEASE.md
+          } else {
+            gh release edit windows --latest --notes-file windows/RELEASE.md
+          }
+          gh release upload windows out/Verse.exe --clobber
+          exit 0

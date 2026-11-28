@@ -26,6 +26,16 @@
     set(k, v) { try { localStorage.setItem('verse:' + k, JSON.stringify(v)); } catch (e) { /* ignore */ } },
   };
 
+  // Windows build runs in WebView2; the Mac build in WKWebView.
+  const WV2 = window.chrome && window.chrome.webview;
+  const WIN = !!WV2;
+  if (WIN) document.documentElement.classList.add('win');
+  const MOD = WIN ? 'Ctrl+' : '⌘';
+  const host = (msg) => {
+    if (WV2) WV2.postMessage(msg);
+    else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers[msg.type]) window.webkit.messageHandlers[msg.type].postMessage(msg);
+  };
+
   const FONT = getComputedStyle(document.documentElement).getPropertyValue('--font').trim() ||
     '-apple-system, "Helvetica Neue", Arial, sans-serif';
   const params = new URLSearchParams(location.search);
@@ -94,14 +104,14 @@
   const primaryArtist = (s) => (s || '').split(/\s*(?:,|&| x | feat\.? | ft\.? )\s*/i)[0].trim();
 
   // When running inside the Mac app, network goes through Swift (no CORS limits).
-  const NATIVE = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.net;
+  const NATIVE = WIN || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.net);
   const pendingNet = new Map();
   let netId = 0;
   function nativeGet(url, kind) {
     return new Promise((resolve) => {
       const id = ++netId;
       pendingNet.set(id, resolve);
-      NATIVE.postMessage({ id, url, kind });
+      host({ type: 'net', id, url, kind });
       setTimeout(() => { if (pendingNet.has(id)) { pendingNet.delete(id); resolve({ status: 0, error: 'timed out' }); } }, 25000);
     });
   }
@@ -352,7 +362,8 @@
   const METRICS = { [SANS]: [0.15, 0.87], [COND]: [0.064, 0.924], [SERIF]: [0.12, 0.84] };
   let fontsOK = false;
   try {
-    Promise.all([document.fonts.load('400 60px "Verse Serif"'), document.fonts.load('400 60px "Verse Cond"')])
+    Promise.all([document.fonts.load('400 60px "Verse Serif"'), document.fonts.load('400 60px "Verse Cond"'),
+      ...(WIN ? [document.fonts.load('900 60px "Verse Sans"'), document.fonts.load('500 60px "Verse Sans"')] : [])])
       .then(() => { fontsOK = true; }).catch(() => {});
   } catch (e) { /* ignore */ }
   const lastStyle = {};
@@ -866,8 +877,24 @@
     store.set('offset', S.offset);
     toast(S.offset === 0 ? 'Sync reset' : `Lyrics ${S.offset > 0 ? 'earlier' : 'later'} · ${Math.abs(S.offset).toFixed(1)}s`);
   }
+  if (WIN) {
+    addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      let cmd = null;
+      if (e.key === 'F11') cmd = 'fullscreen';
+      else if (e.key === 'Escape') cmd = 'exit-fullscreen';
+      else if (e.ctrlKey && e.shiftKey && k === 'a') cmd = 'audio';
+      else if (e.ctrlKey && !e.shiftKey && k === 't') cmd = 'float';
+      else if (e.ctrlKey && !e.shiftKey && k === 'r') { e.preventDefault(); verse.refetch(true); return; }
+      if (cmd) { e.preventDefault(); host({ type: 'cmd', cmd }); }
+    }, true);
+    addEventListener('contextmenu', (e) => { e.preventDefault(); host({ type: 'cmd', cmd: 'menu' }); });
+    addEventListener('verse-toast', (e) => toast(e.detail));
+    addEventListener('error', (e) => host({ type: 'log', msg: 'JS error: ' + e.message + ' @' + e.lineno }));
+    addEventListener('unhandledrejection', (e) => host({ type: 'log', msg: 'JS rejection: ' + (e.reason && e.reason.message || e.reason) }));
+  }
   addEventListener('keydown', (e) => {
-    if (e.metaKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     const big = e.shiftKey ? 0.5 : 0.1;
     if (e.key === ']' || e.key === '}') nudge(big);
     else if (e.key === '[' || e.key === '{') nudge(-big);
@@ -917,7 +944,7 @@
         setLines([]);
         if (S.title) S.title.exitStart = Math.max(S.title.times[0], rawTime(performance.now())) + 6;
         if (S.title) S.title.note = S.lyricsState === 'instrumental' ? 'Instrumental'
-          : S.netError ? 'Lyrics lookup failed · ' + S.netError + ' · ⌘R to retry'
+          : S.netError ? 'Lyrics lookup failed · ' + S.netError + ' · ' + MOD + 'R to retry'
           : 'No synced lyrics found';
       }
     },
@@ -952,7 +979,10 @@
     },
     status(code, detail) {
       S.status = code;
-      if (code === 'audio-denied') { toast('Beat reaction off · allow Verse in Screen & System Audio Recording, then reopen', 6000); return; }
+      if (code === 'audio-denied') {
+        toast(WIN ? 'Beat reaction off · couldn’t listen to system audio' : 'Beat reaction off · allow Verse in Screen & System Audio Recording, then reopen', 6000);
+        return;
+      }
       if (code !== 'ok') {
         S.track = null; S.playing = false;
         S.lines.forEach(destroy); S.lines = [];
@@ -967,6 +997,7 @@
       if (r) { pendingNet.delete(id); r(arr ? arr[0] : null); }
     },
   };
+  verse._debug = () => ({ status: S.status, lyrics: S.lyricsState, net: S.netError || '', track: S.track && S.track.name });
   window.verse = verse;
 
   // ------------------------------------------------------------------ frame loop
